@@ -153,31 +153,36 @@ jobs:
         with:
           version: ${{ inputs.android_version }}
 
-  wait-for-ios-pod:
-    # CocoaPods CDN propagation can lag behind pod publish. Block wrapper PR
-    # fan-out until both the version shard and podspec JSON are visible so
-    # downstream iOS builds do not fail resolving OneSignalXCFramework.
+  wait-for-ios-release:
+    # Wrapper SPM builds resolve OneSignal-XCFramework by git tag, so block
+    # fan-out until that tag exists. CocoaPods trunk is read-only, so the
+    # pod is no longer published.
     # Always runs so Android-only invocations still satisfy downstream needs.
     needs: validate-inputs
     runs-on: ubuntu-latest
     steps:
       - name: Skip when Android-only
         if: inputs.ios_version == ''
-        run: echo "No ios_version provided; skipping CocoaPods propagation wait."
-      - uses: actions/checkout@v6
+        run: echo "No ios_version provided; skipping OneSignal-XCFramework tag check."
+      - name: Wait for OneSignal-XCFramework tag
         if: inputs.ios_version != ''
-        with:
-          repository: OneSignal/sdk-shared
-          ref: main
-          sparse-checkout: |
-            .github/actions/wait-for-cocoapods-pod
-      - uses: ./.github/actions/wait-for-cocoapods-pod
-        if: inputs.ios_version != ''
-        with:
-          version: ${{ inputs.ios_version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.ios_version }}
+        run: |
+          for attempt in $(seq 1 10); do
+            if gh api "repos/OneSignal/OneSignal-XCFramework/git/ref/tags/${VERSION}" --silent 2>/dev/null; then
+              echo "✓ OneSignal-XCFramework ${VERSION} is tagged"
+              exit 0
+            fi
+            echo "Attempt ${attempt}/10: tag ${VERSION} not found, retrying in 30s"
+            sleep 30
+          done
+          echo "::error::OneSignal-XCFramework tag ${VERSION} not found"
+          exit 1
 
   versions:
-    needs: [validate-inputs, wait-for-android-artifact, wait-for-ios-pod]
+    needs: [validate-inputs, wait-for-android-artifact, wait-for-ios-release]
     runs-on: ubuntu-latest
     outputs:
       capacitor: ${{ steps.versions.outputs.capacitor }}
