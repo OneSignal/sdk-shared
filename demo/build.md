@@ -47,7 +47,7 @@ Reference the OneSignal SDK from the parent repo using a local path/file depende
 
 The state container (see Prompt 1.1) calls the OneSignal SDK directly and exposes the operations below as actions/methods:
 
-- **User**: loginUser(externalUserId) -> async, logoutUser() -> async, setLanguage(code)
+- **User**: loginUser(externalUserId, jwt?) -> async, loginUserWithProfile(externalUserId, profile, jwt?) -> async result (Android only), updateUserJwt(externalUserId, token), logoutUser() -> async, setLanguage(code)
 - **Aliases**: addAlias(label, id), addAliases(map)
 - **Email**: addEmail(email), removeEmail(email)
 - **SMS**: addSms(number), removeSms(number)
@@ -62,13 +62,13 @@ The state container (see Prompt 1.1) calls the OneSignal SDK directly and expose
 - **Privacy consent**: setConsentRequired(bool), setConsentGiven(bool)
 - **User IDs**: getExternalId() -> nullable, getOnesignalId() -> nullable
 - **Live Activities** (iOS only): startDefaultLiveActivity(activityId, attributes, content)
-- **REST API** (delegated to OneSignalApiService): sendNotification(type) -> async bool, sendCustomNotification(title, body) -> async bool, fetchUser(onesignalId) -> async nullable UserData, updateLiveActivity(activityId, event, eventUpdates?) -> async bool
+- **REST API** (delegated to OneSignalApiService): sendNotification(type) -> async bool, sendCustomNotification(title, body) -> async bool, fetchUser(onesignalId?, externalId?, jwt?) -> async nullable UserData, updateLiveActivity(activityId, event, eventUpdates?) -> async bool
 
 ### Prompt 1.4 - OneSignalApiService (REST API Client)
 
 Properties: \_appId (set during initialization)
 
-Methods: setAppId(), getAppId(), hasApiKey(), sendNotification(type, subscriptionId), sendCustomNotification(title, body, subscriptionId), fetchUser(onesignalId), updateLiveActivity(activityId, event, eventUpdates?)
+Methods: setAppId(), getAppId(), hasApiKey(), sendNotification(type, subscriptionId), sendCustomNotification(title, body, subscriptionId), fetchUser(onesignalId?, externalId?, jwt?), updateLiveActivity(activityId, event, eventUpdates?)
 
 sendNotification:
 
@@ -80,8 +80,11 @@ sendNotification:
 
 fetchUser:
 
-- GET `https://api.onesignal.com/apps/{app_id}/users/by/onesignal_id/{onesignal_id}`
-- NO Authorization header (public endpoint)
+- Logged in with a cached JWT: GET `https://api.onesignal.com/apps/{app_id}/users/by/external_id/{external_id}` with `Authorization: Bearer {jwt}`
+- Otherwise: GET `https://api.onesignal.com/apps/{app_id}/users/by/onesignal_id/{onesignal_id}` with NO Authorization header
+- Apps with Identity Verification (set per app in the dashboard) reject unauthenticated lookups. A logged-in user on those apps always has a JWT, and logged out there is no anonymous user to fetch, so the `onesignal_id` branch only runs on apps without it. No toggle: the cached JWT picks the branch
+- Never use the REST API key here. It only works by `external_id`, and it must not ship in a client app
+- Cache the JWT passed to login, Login With Profile, and Update User JWT. Clear it on logout. Refetch after Update User JWT succeeds
 - Returns UserData with aliases, tags, emails, smsNumbers, externalId
 
 updateLiveActivity (iOS only):
@@ -127,12 +130,13 @@ Every listener in steps 2 and 3 writes one entry to the Log View (Prompt 2.0) an
 
 | Event                           | Log message                                                                          |
 | ------------------------------- | ------------------------------------------------------------------------------------ |
-| Notification click              | `Notification click: {notificationId} {title}`                                       |
-| Notification foregroundWillDisplay | `Notification foregroundWillDisplay: {notificationId} {title}`                    |
+| Notification click              | `Notif click: {notificationId} {title}`                                              |
+| Notification foregroundWillDisplay | `Notif willDisplay: {notificationId} {title}`                                     |
 | IAM willDisplay / didDisplay / willDismiss / didDismiss / click | `IAM {event}: {messageId}` (e.g. `IAM didDisplay: {messageId}`)  |
 | Push subscription change        | `Push subscription changed: id={prev} → {curr}, optedIn={prev} → {curr}, token={prev8}… → {curr8}…` |
 | Notification permission change  | `Permission changed: {granted}`                                                      |
 | User state change               | `User changed: onesignalId={id}, externalId={externalId}`                            |
+| User JWT invalidated            | `JWT invalidated: {externalId}`                                                       |
 
 Use `null` for missing ids and an empty string for a missing title. Truncate push tokens to their first 8 characters.
 
@@ -140,6 +144,7 @@ Use `null` for missing ids and an empty string for a missing title. Truncate pus
 
 - Push subscription change
 - Notification permission change
+- User JWT invalidated (`OneSignal.addUserJwtInvalidatedListener`): only log it. The SDK fires it when the current user's JWT is rejected or expires on an identity-verified app; the tester recovers with UPDATE USER JWT (Prompt 2.1b). Don't prompt for a token or refetch from the listener. Wrappers that don't expose the listener yet add it once they do
 - User state change — log the new `onesignalId`/`externalId`. When `onesignalId` is non-null, call `fetchUserDataFromApi()` so the post-login fetch runs once the SDK has actually assigned an id (see Phase 3.1). When `onesignalId` is null (logout), skip the fetch — the logout path already cleared local lists.
 
 Clean up listeners on teardown if the platform requires it.
@@ -151,12 +156,12 @@ Clean up listeners on teardown if the platform requires it.
 ### Section Order (top to bottom)
 
 0. **Log View** (sticky under the app bar, outside the scroll view; see Prompt 2.0)
-1. **App Section** (App ID, Guidance Banner, Consent Toggle)
-2. **User Section** (Status, External ID, Language, Login/Logout)
-3. **Push Section** (Push ID, Status, Opted In Toggle, Auto-prompts on load)
+1. **App Section** (Guidance Banner, App ID with copy button, Consent Toggle)
+2. **User Section** (External ID with copy button, Language, Login/Logout, Login With Profile on Android, Update User JWT)
+3. **Push Section** (Push ID with copy button, Status, Opted In Toggle, Auto-prompts on load)
 4. **Send Push Notification Section** (Simple, With Image, With Sound, Custom, Clear All)
 5. **In-App Messaging Section** (Pause toggle)
-6. **Send In-App Message Section** (Top, Bottom, Center, HTML, Full, Full Bleed, Carousel, Carousel Bleed)
+6. **Send In-App Message Section** (Top, Center, Bottom, Full, Carousel, HTML, Full Bleed, Carousel Bleed)
 7. **Aliases Section** (Add Alias/Add Aliases, read-only list)
 8. **Emails Section** (Collapsible list >5)
 9. **SMS Section** (Collapsible list >5)
@@ -168,12 +173,36 @@ Clean up listeners on teardown if the platform requires it.
 15. **Live Activities Section** (iOS only - Start, Update, End)
 16. **Next Screen Button**
 
+The scroll view draws behind the navigation bar / home indicator rather than stopping above it, and ends with the styles.md "Scroll bottom" inset so the Next Screen button scrolls clear of the bar.
+
+### Button Styles
+
+Buttons are Primary or Secondary (styles.md "Buttons"); there is no destructive style. Primary marks a section's main action and the common choices in a send grid. Everything else, including removal and reset actions, is Secondary.
+
+This guide writes button names in caps (LOGIN USER, CLEAR ALL) so they stand out in the text. Render them in Title Case per styles.md, exactly as in the table below.
+
+| Section                | Primary                    | Secondary                                              |
+| ---------------------- | -------------------------- | ------------------------------------------------------ |
+| User                   | Login User / Switch User   | Logout User, Login with Profile, Update User JWT       |
+| Push                   | Prompt Push                |                                                        |
+| Send Push Notification | Simple, With Image         | With Sound, Custom, Clear All                          |
+| Send In-App Message    | Top, Center, Bottom, Full  | Carousel, HTML, Full Bleed, Carousel Bleed             |
+| Aliases                | Add Alias                  | Add Aliases                                            |
+| Emails / SMS           | Add Email / Add SMS        |                                                        |
+| Tags                   | Add Tag                    | Add Tags, Remove Tags                                  |
+| Outcomes               | Send Outcome               |                                                        |
+| Triggers               | Add Trigger                | Add Triggers, Remove Triggers, Clear All               |
+| Custom Events          | Track Event                |                                                        |
+| Location               | Prompt Location            | Check Location                                         |
+| Live Activities        | Start Activity, Update → {Next Status} | End Activity                               |
+| Next Screen            |                            | Next Screen                                            |
+
 ### Prompt 2.0 - Log View
 
 A logcat-style panel pinned directly below the app bar. It stays visible while the main scroll view scrolls underneath it.
 
-1. Header row: `LOGS ({count})` on the left; trash icon (clear) and chevron (collapse/expand) on the right.
-2. Body: fixed-height list of entries, oldest first, each `{HH:mm:ss} {message}` with the time de-emphasized. Auto-scroll to the newest entry when one is added or the panel is expanded. Long entries wrap.
+1. Header row: `Logs` with the entry count in a badge on the left; trash icon (clear) and chevron (collapse/expand) on the right.
+2. Body: fixed-height list of entries, oldest first, each `{HH:mm:ss} {message}` with the time de-emphasized and in fixed-width digits so messages line up. Auto-scroll to the newest entry when one is added or the panel is expanded. Long entries wrap.
 3. Empty state: `No logs yet`.
 4. Collapse hides the body only; the header row stays. Starts expanded on every launch. Entries stay in the view hierarchy while collapsed.
 5. Clear removes all entries.
@@ -184,12 +213,11 @@ Styling in styles.md (Log View).
 
 ### Prompt 2.1a - App Section
 
-1. App ID display (readonly text).
-2. Sticky guidance banner:
-   - "Add your own App ID, then rebuild to fully test all functionality."
-   - Link: "Get your keys at onesignal.com" (opens browser)
-   - Warning banner styling per styles.md
-3. Consent card with up to two toggles:
+1. Guidance banner, between the section header and the App card, shown only when the demo uses the shared default App ID (`1154c350-e715-4b71-a58b-1b84b6745baa`). A build configured with its own App ID, including Appium runs, hides it:
+   - "Set your App ID and rebuild to test all features" (short enough to fit on one line on a typical phone)
+   - Link: "Create an app at onesignal.com" (opens browser)
+   - Styling per styles.md "Guidance Banner"
+2. App card: the App ID row (readonly, with a copy button per styles.md "Card Rows"), then up to two consent toggles, each separated by a divider:
    - "Consent Required" (always visible) -> OneSignal.consentRequired(value)
      Description: "Require consent before SDK processes data"
    - "Privacy Consent" (only visible when Consent Required is ON) -> OneSignal.consentGiven(value)
@@ -200,23 +228,33 @@ Styling in styles.md (Log View).
 
 Separate SectionCard titled "User":
 
-1. Status card (always visible, ABOVE buttons):
-   - Three rows separated by dividers: "Status", "External ID" and "Language"
-   - Logged out: Status = "Anonymous", External ID = "—"
-   - Logged in: Status = "Logged In" (success/green), External ID = actual value
+1. User card (always visible, ABOVE buttons):
+   - Two rows separated by a divider: "External ID" and "Language"
+   - Logged out: External ID = "—"
+   - Logged in: External ID = actual value, with a copy button (styles.md "Card Rows")
    - Language: picker showing the selected language name. Options are "Device Default" (code `""`) followed by the language list below, in this order. Selecting an option calls `OneSignal.User.setLanguage(code)`. `""` tells the native SDK to use the device language.
    - Use the platform's dropdown/picker where it is Appium-friendly; otherwise a single-select list dialog. Cap the open list's height at 320 so it doesn't cover the screen. Right-align the selected value so it sits next to the dropdown arrow, like the other value rows.
-Buttons 2-3 use the Button Grid (styles.md): LOGIN USER spans full width when logged out, LOGIN / LOGOUT share a row when logged in.
+Buttons 2-5 use one Button Grid (styles.md), in this order. Hidden buttons drop out and the rest reflow; an odd last button spans both columns.
 
-2. LOGIN USER button ("SWITCH USER" when logged in) -> dialog with empty "External User Id" field. Login resets the Language picker to Device Default locally (clear the cached value only). Do NOT call `setLanguage` on login: `""` resolves to the device language and would overwrite the new user's language on the backend.
-3. LOGOUT USER button (only when logged in, outlined style). Logout also resets the Language picker to Device Default locally, without calling `setLanguage`. The SDK starts the new anonymous user with no language override, and `logout()` isn't awaited, so a `setLanguage('')` could land on the logged-out user.
+2. LOGIN USER button ("SWITCH USER" when logged in, primary style) -> "Login User" dialog with stacked fields: "External User Id" (required, empty) and "JWT Token (optional)" (multi-line, see JWT inputs below). Login stays disabled until External User Id is filled. Calls `OneSignal.login(externalId, jwt)`, passing a blank token as null. Login resets the Language picker to Device Default locally (clear the cached value only). Do NOT call `setLanguage` on login: `""` resolves to the device language and would overwrite the new user's language on the backend.
+3. LOGOUT USER button (only when logged in, secondary style). Logout also resets the Language picker to Device Default locally, without calling `setLanguage`. The SDK starts the new anonymous user with no language override, and `logout()` isn't awaited, so a `setLanguage('')` could land on the logged-out user.
+4. LOGIN WITH PROFILE button (secondary style, Android only) -> "Login With Profile" dialog. Native iOS doesn't show it (the iOS SDK has no composite login yet). Wrappers show it only when running on Android.
+   - Fields, in order, each its own full-width form field: "External User Id" (required), "JWT Token (optional)" (multi-line), "Email (optional)", "Email status", "SMS (optional)" (placeholder `+14155552671`; the SDK requires E.164), "SMS status", then a "Tag (optional)" row and an "Alias (optional)" row. Each row is a small caption (styles.md "Field Group Caption") above two fields side by side: "Key" | "Value" for the tag, "Label" | "ID" for the alias. The caption carries "(optional)" because it would be cut off in half-width field labels
+   - Each status field is a select (platform picker / dropdown / `<select>`), always shown, with options "Default" (selected initially, sends no status: an address that already exists keeps its status, a new one gets the backend default), "Subscribed" (true), "Unsubscribed" (false). Only send a status when its address is filled; the SDK ignores it otherwise
+   - A tag or alias row must be fully filled or left empty (the SDK rejects empty keys and values). While one field of a row is filled and the other isn't, mark the empty field as an error with "Fill both or leave both empty" and disable Login. One tag and one alias cover the profile's tags/aliases maps; an alias that already belongs to another user fails the whole login
+   - Login stays disabled until External User Id is filled. Calls `OneSignal.login(externalId, profile, jwt)` with the email, SMS, their statuses, the tag and the alias in the profile. The External ID row shows the result; failures go to the log (a backend failure still leaves the new external ID set locally)
+5. UPDATE USER JWT button (secondary style, only when logged in; there is no identified user to refresh a token for until login) -> "Update User JWT" dialog with stacked fields: "External User Id" (prefilled with the current external ID) and "JWT Token" (multi-line). Actions: Cancel and Update; Update stays disabled until both are filled. Calls `OneSignal.updateUserJwt(externalId, token)`, caches the token, and refetches the user (see fetchUser).
+
+JWT inputs: every JWT field above is full width and multi-line, 3 lines tall and growing to 5 before it scrolls. Tokens run to hundreds of characters, and a single-line field hides most of the pasted value.
+
+Resulting grid: logged out, LOGIN USER | LOGIN WITH PROFILE (on iOS: LOGIN USER spans full width). Logged in, SWITCH USER | LOGOUT USER, then LOGIN WITH PROFILE | UPDATE USER JWT (on iOS: UPDATE USER JWT spans).
 
 Language list, after Device Default, in this order: English (`en`), Arabic (`ar`), Azerbaijani (`az`), Bosnian (`bs`), Catalan (`ca`), Chinese (Simplified) (`zh-Hans`), Chinese (Traditional) (`zh-Hant`), Croatian (`hr`), Czech (`cs`), Danish (`da`), Dutch (`nl`), Estonian (`et`), Finnish (`fi`), French (`fr`), Georgian (`ka`), Bulgarian (`bg`), German (`de`), Greek (`el`), Hindi (`hi`), Hebrew (`he`), Hungarian (`hu`), Indonesian (`id`), Italian (`it`), Japanese (`ja`), Korean (`ko`), Latvian (`lv`), Lithuanian (`lt`), Malay (`ms`), Norwegian (`nb`), Persian (`fa`), Polish (`pl`), Portuguese (`pt`), Punjabi (`pa`), Romanian (`ro`), Russian (`ru`), Serbian (`sr`), Slovak (`sk`), Spanish (`es`), Swedish (`sv`), Thai (`th`), Turkish (`tr`), Ukrainian (`uk`), Vietnamese (`vi`).
 
 ### Prompt 2.2 - Push Section
 
 - Title: "Push" with info icon
-- Push Subscription ID (readonly).
+- Push Subscription ID (readonly, with a copy button per styles.md "Card Rows").
 - Status (readonly), directly above the toggle: "Subscribed" when opted in AND notification permission is granted AND the push token is non-empty; otherwise "Unsubscribed". Recompute on push subscription and permission changes.
 - "Opted In" toggle (optIn/optOut), disabled when permission NOT granted
 - Auto-request permission when home screen loads
@@ -225,7 +263,7 @@ Language list, after Device Default, in this order: English (`en`), Arabic (`ar`
 ### Prompt 2.3 - Send Push Notification Section
 
 - Title: "Send Push Notification" with info icon
-- Five buttons in a Button Grid (styles.md); CLEAR ALL spans the last row:
+- Five buttons in a Button Grid (styles.md); CLEAR ALL spans the last row. SIMPLE and WITH IMAGE are primary; the rest are secondary:
   1. SIMPLE - title: "Simple Notification", body: "This is a simple push notification"
   2. WITH IMAGE - title: "Image Notification", body: "This notification includes an image"
      big_picture/ios_attachments: `https://media.onesignal.com/automated_push_templates/ratings_template.png`
@@ -233,7 +271,7 @@ Language list, after Device Default, in this order: English (`en`), Arabic (`ar`
      ios_sound: "vine_boom.wav", android_channel_id: optional `ONESIGNAL_ANDROID_CHANNEL_ID` env var, falling back to "b3b015d9-c050-4042-8548-dcc34aa44aa4" when empty or missing
      Sound file: copy `vine_boom.wav` from https://github.com/OneSignal/sdk-shared/tree/main/assets and add to each platform's native sound/resource directory (e.g. iOS app bundle, Android `res/raw/`)
   4. CUSTOM - dialog for custom title and body
-  5. CLEAR ALL - outlined style, calls OneSignal.Notifications.clearAll()
+  5. CLEAR ALL - calls OneSignal.Notifications.clearAll()
 
 ### Prompt 2.4 - In-App Messaging Section
 
@@ -245,14 +283,14 @@ Language list, after Device Default, in this order: English (`en`), Arabic (`ar`
 - Title: "Send In-App Message" with info icon
 - Eight buttons in a Button Grid (styles.md, 4 rows), in this order (left, right):
   1. TOP - trigger: "iam_type" = "top_banner"
-  2. BOTTOM - trigger: "iam_type" = "bottom_banner"
-  3. CENTER - trigger: "iam_type" = "center_modal"
-  4. HTML - trigger: "iam_type" = "html"
-  5. FULL - trigger: "iam_type" = "full_screen"
-  6. FULL BLEED - trigger: "iam_type" = "full_bleed"
-  7. CAROUSEL - trigger: "iam_type" = "carousel"
+  2. CENTER - trigger: "iam_type" = "center_modal"
+  3. BOTTOM - trigger: "iam_type" = "bottom_banner"
+  4. FULL - trigger: "iam_type" = "full_screen"
+  5. CAROUSEL - trigger: "iam_type" = "carousel"
+  6. HTML - trigger: "iam_type" = "html"
+  7. FULL BLEED - trigger: "iam_type" = "full_bleed"
   8. CAROUSEL BLEED - trigger: "iam_type" = "carousel_bleed"
-- Styling: primary (red) background, white text, centered, no icons, UPPERCASE (same as other primary buttons)
+- Styling: TOP, CENTER, BOTTOM and FULL are primary; the other four are secondary. Centered, no icons, Title Case
 - On tap: upserts `iam_type` in Triggers list. No snackbar (silent action — see Prompt 7.6)
 
 ### Prompt 2.6 - Aliases Section
@@ -294,7 +332,7 @@ Language list, after Device Default, in this order: English (`en`), Arabic (`ar`
 ### Prompt 2.10 - Outcomes Section
 
 - Title: "Outcomes" with info icon
-- SEND OUTCOME -> dialog with 3 radio options:
+- SEND OUTCOME -> dialog with 3 radio options (compact rows, whole row tappable; styles.md "Radio and Checkbox Rows"):
   1. Normal Outcome -> name field
   2. Unique Outcome -> name field
   3. Outcome with Value -> name + value (number) fields
@@ -317,7 +355,7 @@ Language list, after Device Default, in this order: English (`en`), Arabic (`ar`
   - "Properties (optional, JSON)" with placeholder `{"key": "value"}`
     - Invalid JSON shows "Invalid JSON format" error
     - Valid JSON parsed to map, empty passes null
-  - TRACK button disabled until name filled AND JSON valid (or empty)
+  - Track button disabled until name filled AND JSON valid (or empty)
 - Calls OneSignal.User.trackEvent(name, properties)
 
 ### Prompt 2.13 - Location Section
@@ -339,7 +377,7 @@ Only shown on iOS. Requires an iOS Widget Extension target with a Live Activity 
 - Three buttons in a Button Grid (styles.md); END ACTIVITY spans the second row:
   1. START ACTIVITY — calls `OneSignal.LiveActivities.startDefault(activityId, attributes, content)` with initial order status. Disabled when Activity ID is empty.
   2. UPDATE → {NEXT STATUS} — cycles through order statuses via REST API (`event: "update"`). Label dynamically shows the next status (e.g. "UPDATE → ON THE WAY"). Disabled when Activity ID is empty, while updating, or when no API key is configured.
-  3. END ACTIVITY — ends the activity via REST API (`event: "end"`) with `dismissal_date`. Destructive style. Disabled when Activity ID is empty or when no API key is configured.
+  3. END ACTIVITY — ends the activity via REST API (`event: "end"`) with `dismissal_date`. Secondary style. Disabled when Activity ID is empty or when no API key is configured.
 
 Order status cycle (content state fields: `status`, `message`, `estimatedTime`):
 
@@ -361,7 +399,7 @@ For `.env` setup and `hasApiKey()` semantics see the Configuration section at th
 
 ### Prompt 2.15 - Secondary Screen
 
-Launched by "NEXT SCREEN" button at bottom of main screen:
+Launched by the "NEXT SCREEN" button at the bottom of the main screen. It uses the secondary style because it navigates rather than calling the SDK. Keep it a pushed screen (a separate Activity on Android), not a tab:
 
 - Title: "Secondary Screen"
 - Centered large headline text "Secondary Screen"
@@ -374,7 +412,7 @@ Launched by "NEXT SCREEN" button at bottom of main screen:
 
 Single boolean `isLoading` on the state container drives a per-section inline spinner (see styles.md "Loading State"). The spinner is rendered by the four list sections that depend on the API fetch (Aliases, Tags, Emails, SMS) in the same slot as their empty state, so non-loading sections (push, IAM, location, live activities, etc.) stay fully interactive. Do NOT use a full-screen blocking overlay.
 
-`fetchUserDataFromApi` is the single source of truth for refreshing user data and owns the `isLoading` toggle. On entry it bumps a monotonically-increasing `requestSequence` counter, sets `isLoading=true`, and notifies. In a try/finally it reads `getOnesignalId()` (returns early if null), calls `fetchUser`, and then writes the lists/externalId — but only if `requestSequence` still matches its captured value, so a stale fetch can't overwrite a newer one. The finally clears `isLoading` only when `requestSequence` still matches, so an in-flight call doesn't prematurely clear the spinner for a newer one.
+`fetchUserDataFromApi` is the single source of truth for refreshing user data and owns the `isLoading` toggle. On entry it bumps a monotonically-increasing `requestSequence` counter, sets `isLoading=true`, and notifies. In a try/finally it picks the lookup per fetchUser above (returns early when neither a cached JWT with an external ID nor an `onesignalId` is available), calls `fetchUser`, and then writes the lists/externalId — but only if `requestSequence` still matches its captured value, so a stale fetch can't overwrite a newer one. The finally clears `isLoading` only when `requestSequence` still matches, so an in-flight call doesn't prematurely clear the spinner for a newer one.
 
 Merge, don't replace. When the fetch returns, write each remote list into local state via merge helpers rather than wholesale assignment:
 
@@ -392,7 +430,7 @@ State transitions:
 
 Caveat: if `OneSignal.login(sameExternalId)` does not emit a change event (e.g., logging in with the already-active external id), `isLoading` will stay true. Acceptable for the demo; per-action handlers still work via optimistic updates.
 
-REST API key is NOT required for fetchUser.
+REST API key is NOT used for fetchUser.
 
 ### Prompt 3.2 - UserData Model
 
@@ -509,8 +547,9 @@ Section keys: `app`, `user`, `push`, `send_push`, `iam`, `send_iam`, `aliases`, 
 | `push_id_value`            | Push Subscription ID text             |
 | `push_subscription_status` | Push Status (Subscribed/Unsubscribed) |
 | `user_language_dropdown`   | Language picker (User section)        |
-| `user_status_value`        | User status (Anonymous/Logged In)     |
 | `user_external_id_value`   | External ID text                      |
+
+**Copy buttons**: the copy-to-clipboard icon buttons on the App ID, External ID and Push ID rows have no test tag. Expose them as buttons with the accessibility label `Copy App ID`, `Copy External ID` and `Copy Push ID` (iOS `accessibilityLabel`, Android content description, web `aria-label`), shown only while the value is set.
 
 **Buttons**:
 
@@ -518,6 +557,8 @@ Section keys: `app`, `user`, `push`, `send_push`, `iam`, `send_iam`, `aliases`, 
 | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `login_user_button`                                                                                                         | Login / Switch User                                                        |
 | `logout_user_button`                                                                                                        | Logout User                                                                |
+| `composite_login_button`                                                                                                    | Login With Profile (Android only)                                          |
+| `update_user_jwt_button`                                                                                                    | Update User JWT                                                            |
 | `prompt_push_button`                                                                                                        | Prompt Push (only when permission not granted)                             |
 | `send_simple_button`                                                                                                        | Send Simple notification                                                   |
 | `send_image_button`                                                                                                         | Send Image notification                                                    |
@@ -562,6 +603,20 @@ Confirm buttons on the shared SingleInput, SinglePair, MultiPair and MultiSelect
 | `remove_checkbox_{key}`            | Checkbox in MultiSelectRemove dialog (one per item)         |
 | `login_user_id_input`              | Login External User Id field                                |
 | `login_user_jwt_input`             | Login JWT field                                             |
+| `composite_login_user_id_input`    | Login With Profile External User Id field                   |
+| `composite_login_jwt_input`        | Login With Profile JWT field                                |
+| `composite_login_email_input`      | Login With Profile Email field                              |
+| `composite_login_email_enabled_input` | Login With Profile Email status select                   |
+| `composite_login_sms_input`        | Login With Profile SMS field                                |
+| `composite_login_sms_enabled_input` | Login With Profile SMS status select                       |
+| `composite_login_tag_key_input`    | Login With Profile tag key field                            |
+| `composite_login_tag_value_input`  | Login With Profile tag value field                          |
+| `composite_login_alias_label_input` | Login With Profile alias label field                       |
+| `composite_login_alias_id_input`   | Login With Profile alias ID field                           |
+| `composite_login_confirm_button`   | Login With Profile confirm                                  |
+| `update_jwt_external_id_input`     | Update User JWT External User Id field                      |
+| `update_jwt_token_input`           | Update User JWT token field                                 |
+| `update_jwt_confirm_button`        | Update User JWT confirm                                     |
 | `alias_label_input`                | Add Alias label field                                       |
 | `alias_id_input`                   | Add Alias ID field                                          |
 | `email_input`                      | Add Email field                                             |
@@ -610,12 +665,13 @@ Single state container at app root. Holds all UI state with public getters. Expo
 
 - **SectionCard**: card with title, optional info icon, content slot, onInfoTap callback, optional `sectionKey` for accessibility identifiers (generates `{sectionKey}_section` on the container and `{sectionKey}_info_icon` on the info button)
 - **ToggleRow**: label, optional description, toggle control, optional `semanticsLabel` for accessibility identifier
-- **ActionButton**: PrimaryButton (filled) and DestructiveButton (outlined, for secondary/destructive actions), full-width, per styles.md. Both accept optional `semanticsLabel` for accessibility identifier.
+- **CardKvRow**: label + read-only value ("—" when unset), optional value identifier, and an optional copy-to-clipboard icon button (App ID, External ID, Push ID) per styles.md "Card Rows". Only the icon copies; it writes the full value to the clipboard and shows the Prompt 7.6 feedback
+- **ActionButton**: PrimaryButton (filled) and SecondaryButton (outlined, also used for removal and reset actions), full-width, per styles.md "Buttons". Both accept optional `semanticsLabel` for accessibility identifier.
 - **ButtonGrid**: lays out a section's ActionButtons per styles.md "Button Grid" (two columns, odd last button spans, hidden buttons reflow). Used by every section with two or more buttons.
 - **ListWidgets**: PairItem (key-value + optional delete), SingleItem (value + delete), EmptyState, LoadingState (inline spinner shown in the empty-state slot while a fetch is in flight, per styles.md), CollapsibleList (5 items then expandable; accepts an optional `loading` flag that swaps EmptyState for LoadingState when items is empty), PairList. All list widgets accept a required `sectionKey` for generating accessibility identifiers (e.g. `{sectionKey}_pair_key_{keyText}`, `{sectionKey}_remove_{keyText}`, `{sectionKey}_loading`). Empty list copy uses `"No <items> added"` with lowercase item names and lowercase `added` (exception: `"No SMS added"` keeps `SMS` uppercase).
-- **Dialogs**: all full-width with consistent padding, top-anchored and keyboard-fixed per styles.md "Dialogs". Dialogs accept optional semantics label parameters for key inputs and confirm buttons (e.g. `keySemanticsLabel`, `valueSemanticsLabel`, `confirmSemanticsLabel`).
+- **Dialogs**: all full-width with consistent padding, top-anchored and keyboard-fixed, with a backdrop that covers the status and navigation bars and dismisses on tap, per styles.md "Dialogs". Dialogs accept optional semantics label parameters for key inputs and confirm buttons (e.g. `keySemanticsLabel`, `valueSemanticsLabel`, `confirmSemanticsLabel`).
   - SingleInputDialog, PairInputDialog (same row), MultiPairInputDialog (dynamic rows, dividers, X to delete, batch submit), MultiSelectRemoveDialog (checkboxes, batch remove)
-  - LoginDialog, OutcomeDialog, TrackEventDialog, CustomNotificationDialog, TooltipDialog
+  - LoginDialog, LoginWithProfileDialog (Android only), UpdateUserJwtDialog, OutcomeDialog, TrackEventDialog, CustomNotificationDialog, TooltipDialog
 
 ### Prompt 7.3 - MultiPairInputDialog
 
@@ -632,7 +688,7 @@ Shared by the Aliases, Tags, and Triggers ADD ALIASES / ADD TAGS / ADD TRIGGERS 
 Shared by Tags and Triggers REMOVE buttons.
 
 - The section button that opens this dialog (`remove_tags_button`, `remove_triggers_button`) is **hidden entirely** when the list is empty. Do not show it disabled.
-- Checkbox per item, label shows key only
+- Checkbox per item, label shows key only. Compact rows, whole row tappable (styles.md "Radio and Checkbox Rows"). The test tag stays on the checkbox itself
 - "Remove (N)" button shows selected count, disabled when none
 - Returns selected keys list
 
@@ -655,6 +711,7 @@ Only the following actions show snackbar feedback from the UI:
 - Outcomes: "Outcome sent: {name}" / "Unique outcome sent: {name}" / "Outcome sent: {name} = {value}"
 - Custom Events: "Event tracked: {name}"
 - Location check: "Location shared: {bool}"
+- Copy to clipboard (App ID, External ID, Push ID copy buttons): "Copied {label}", but only where the OS doesn't confirm clipboard writes itself. Android 13+ shows its own clipboard preview, which a snackbar would overlap, so skip it there (and in wrappers running on Android 13+); iOS shows nothing, so show it
 
 All other actions (login/logout, add/remove items, notifications, IAM, live activities, etc.) use the platform's standard logging primitive only -- no snackbar. The state management layer (ViewModel / Context / Store / etc.) MUST NOT hold snackbar state, expose snackbar messages (e.g. via `@Published`, `Flow`, `Channel`, observable events), or call the snackbar helper directly.
 
@@ -691,7 +748,7 @@ See each SDK's `examples/build.md` for the platform-specific helper APIs, the ex
 
 | Variable                      | Required                  | Default                                          | Purpose                                                                                                |
 | ----------------------------- | ------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `ONESIGNAL_APP_ID`            | No                        | `77e32082-ea27-42e3-a898-c72e141824ef`           | OneSignal App ID. Loaded at startup from `.env`, NOT from local preferences. Falls back to default when empty or missing. |
+| `ONESIGNAL_APP_ID`            | No                        | `1154c350-e715-4b71-a58b-1b84b6745baa`           | OneSignal App ID. Loaded at startup from `.env`, NOT from local preferences. Falls back to default when empty or missing. |
 | `ONESIGNAL_API_KEY`           | Live Activities only      | —                                                | REST API key. Required for Live Activity update/end. `hasApiKey()` returns true when set and not the placeholder; UPDATE / END buttons disable when false. |
 | `ONESIGNAL_ANDROID_CHANNEL_ID`| No (Send-Sound only)      | `b3b015d9-c050-4042-8548-dcc34aa44aa4`           | Notification channel for the WITH SOUND payload.                                                       |
 
@@ -704,4 +761,4 @@ Android package name / iOS bundle identifier MUST be `com.onesignal.sdkdemo` so 
 
 ### REST API authentication
 
-The `fetchUser` endpoint does NOT require an API key. All other authenticated endpoints (currently just Live Activity update/end) use `Authorization: Key {ONESIGNAL_API_KEY}`.
+The `fetchUser` endpoint never uses the API key (no auth, or a Bearer JWT on Identity Verification apps). All other authenticated endpoints (currently just Live Activity update/end) use `Authorization: Key {ONESIGNAL_API_KEY}`.
