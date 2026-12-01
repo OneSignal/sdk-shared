@@ -287,10 +287,6 @@ When a list exceeds `maxVisible` items (default 5), the overflow is hidden behin
 - Text: bodyMedium (14), color osPrimary, weight medium/500
 - Padding: 4 vertical
 
-## Scrollable List
-
-- Bottom padding: 24
-
 ## Log View
 
 Sticky panel below the header bar (see build.md Prompt 2.0). Dark, logcat-style, independent of light/dark app theme.

@@ -62,13 +62,13 @@ The state container (see Prompt 1.1) calls the OneSignal SDK directly and expose
 - **Privacy consent**: setConsentRequired(bool), setConsentGiven(bool)
 - **User IDs**: getExternalId() -> nullable, getOnesignalId() -> nullable
 - **Live Activities** (iOS only): startDefaultLiveActivity(activityId, attributes, content)
-- **REST API** (delegated to OneSignalApiService): sendNotification(type) -> async bool, sendCustomNotification(title, body) -> async bool, fetchUser(onesignalId, externalId?, jwt?) -> async nullable UserData, updateLiveActivity(activityId, event, eventUpdates?) -> async bool
+- **REST API** (delegated to OneSignalApiService): sendNotification(type) -> async bool, sendCustomNotification(title, body) -> async bool, fetchUser(onesignalId?, externalId?, jwt?) -> async nullable UserData, updateLiveActivity(activityId, event, eventUpdates?) -> async bool
 
 ### Prompt 1.4 - OneSignalApiService (REST API Client)
 
 Properties: \_appId (set during initialization)
 
-Methods: setAppId(), getAppId(), hasApiKey(), sendNotification(type, subscriptionId), sendCustomNotification(title, body, subscriptionId), fetchUser(onesignalId, externalId?, jwt?), updateLiveActivity(activityId, event, eventUpdates?)
+Methods: setAppId(), getAppId(), hasApiKey(), sendNotification(type, subscriptionId), sendCustomNotification(title, body, subscriptionId), fetchUser(onesignalId?, externalId?, jwt?), updateLiveActivity(activityId, event, eventUpdates?)
 
 sendNotification:
 
@@ -748,7 +748,7 @@ See each SDK's `examples/build.md` for the platform-specific helper APIs, the ex
 
 | Variable                      | Required                  | Default                                          | Purpose                                                                                                |
 | ----------------------------- | ------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `ONESIGNAL_APP_ID`            | No                        | `77e32082-ea27-42e3-a898-c72e141824ef`           | OneSignal App ID. Loaded at startup from `.env`, NOT from local preferences. Falls back to default when empty or missing. |
+| `ONESIGNAL_APP_ID`            | No                        | `1154c350-e715-4b71-a58b-1b84b6745baa`           | OneSignal App ID. Loaded at startup from `.env`, NOT from local preferences. Falls back to default when empty or missing. |
 | `ONESIGNAL_API_KEY`           | Live Activities only      | —                                                | REST API key. Required for Live Activity update/end. `hasApiKey()` returns true when set and not the placeholder; UPDATE / END buttons disable when false. |
 | `ONESIGNAL_ANDROID_CHANNEL_ID`| No (Send-Sound only)      | `b3b015d9-c050-4042-8548-dcc34aa44aa4`           | Notification channel for the WITH SOUND payload.                                                       |
 
