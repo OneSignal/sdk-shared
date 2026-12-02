@@ -106,6 +106,7 @@ Label on the left, value on the right, at least 24 tall, 12 between them.
 - Unset value: "—" in osGrey500 (Appium reads it to tell "not set" apart from a real ID)
 - Copy button on ID rows (App ID, External ID, Push ID), only when the value is set:
   - Icon: outlined copy, 14, color osGrey600, glyph aligned with the card's right padding
+  - 8 between the value and the icon
   - Only the icon copies; tapping the rest of the row does nothing
   - Touch target at least 48, without making the row taller (e.g. a 24 box that the platform extends)
   - Accessible as a button labeled `Copy {label}` (e.g. "Copy Push ID")
