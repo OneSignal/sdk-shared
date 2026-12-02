@@ -144,7 +144,7 @@ Use `null` for missing ids and an empty string for a missing title. Truncate pus
 
 - Push subscription change
 - Notification permission change
-- User JWT invalidated (`OneSignal.addUserJwtInvalidatedListener`): only log it. The SDK fires it when the current user's JWT is rejected or expires on an identity-verified app; the tester recovers with UPDATE USER JWT (Prompt 2.1b). Don't prompt for a token or refetch from the listener. Wrappers that don't expose the listener yet add it once they do
+- User JWT invalidated (`OneSignal.addUserJwtInvalidatedListener`): only log it. The SDK fires it when the current user's JWT is rejected or expires on an identity-verified app; the tester recovers with UPDATE USER JWT (Prompt 2.1b). Don't prompt for a token or refetch from the listener. Wrappers register it only when `SHOW_JWT` is on (see Configuration)
 - User state change — log the new `onesignalId`/`externalId`. When `onesignalId` is non-null, call `fetchUserDataFromApi()` so the post-login fetch runs once the SDK has actually assigned an id (see Phase 3.1). When `onesignalId` is null (logout), skip the fetch — the logout path already cleared local lists.
 
 Clean up listeners on teardown if the platform requires it.
@@ -236,9 +236,11 @@ Separate SectionCard titled "User":
    - Use the platform's dropdown/picker where it is Appium-friendly; otherwise a single-select list dialog. Cap the open list's height at 320 so it doesn't cover the screen. Right-align the selected value so it sits next to the dropdown arrow, like the other value rows.
 Buttons 2-5 use one Button Grid (styles.md), in this order. Hidden buttons drop out and the rest reflow; an odd last button spans both columns.
 
+Wrappers gate the JWT UI behind `SHOW_JWT` (see Configuration). With it off they hide LOGIN WITH PROFILE, UPDATE USER JWT and the Login dialog's JWT field, and call `OneSignal.login(externalId)`. Native Android and iOS always show it.
+
 2. LOGIN USER button ("SWITCH USER" when logged in, primary style) -> "Login User" dialog with stacked fields: "External User Id" (required, empty) and "JWT Token (optional)" (multi-line, see JWT inputs below). Login stays disabled until External User Id is filled. Calls `OneSignal.login(externalId, jwt)`, passing a blank token as null. Login resets the Language picker to Device Default locally (clear the cached value only). Do NOT call `setLanguage` on login: `""` resolves to the device language and would overwrite the new user's language on the backend.
 3. LOGOUT USER button (only when logged in, secondary style). Logout also resets the Language picker to Device Default locally, without calling `setLanguage`. The SDK starts the new anonymous user with no language override, and `logout()` isn't awaited, so a `setLanguage('')` could land on the logged-out user.
-4. LOGIN WITH PROFILE button (secondary style, Android only) -> "Login With Profile" dialog. Native iOS doesn't show it (the iOS SDK has no composite login yet). Wrappers show it only when running on Android.
+4. LOGIN WITH PROFILE button (secondary style, Android only) -> "Login With Profile" dialog. Native iOS doesn't show it (the iOS SDK has no composite login yet). Wrappers show it only when running on Android with `SHOW_JWT` on.
    - Fields, in order, each its own full-width form field: "External User Id" (required), "JWT Token (optional)" (multi-line), "Email (optional)", "Email status", "SMS (optional)" (placeholder `+14155552671`; the SDK requires E.164), "SMS status", then a "Tag (optional)" row and an "Alias (optional)" row. Each row is a small caption (styles.md "Field Group Caption") above two fields side by side: "Key" | "Value" for the tag, "Label" | "ID" for the alias. The caption carries "(optional)" because it would be cut off in half-width field labels
    - Each status field is a select (platform picker / dropdown / `<select>`), always shown, with options "Default" (selected initially, sends no status: an address that already exists keeps its status, a new one gets the backend default), "Subscribed" (true), "Unsubscribed" (false). Only send a status when its address is filled; the SDK ignores it otherwise
    - A tag or alias row must be fully filled or left empty (the SDK rejects empty keys and values). While one field of a row is filled and the other isn't, mark the empty field as an error with "Fill both or leave both empty" and disable Login. One tag and one alias cover the profile's tags/aliases maps; an alias that already belongs to another user fails the whole login
@@ -248,7 +250,7 @@ Buttons 2-5 use one Button Grid (styles.md), in this order. Hidden buttons drop 
 
 JWT inputs: every JWT field above is full width and multi-line, 3 lines tall and growing to 5 before it scrolls. Tokens run to hundreds of characters, and a single-line field hides most of the pasted value.
 
-Resulting grid: logged out, LOGIN USER | LOGIN WITH PROFILE (on iOS: LOGIN USER spans full width). Logged in, SWITCH USER | LOGOUT USER, then LOGIN WITH PROFILE | UPDATE USER JWT (on iOS: UPDATE USER JWT spans).
+Resulting grid: logged out, LOGIN USER | LOGIN WITH PROFILE (on iOS: LOGIN USER spans full width). Logged in, SWITCH USER | LOGOUT USER, then LOGIN WITH PROFILE | UPDATE USER JWT (on iOS: UPDATE USER JWT spans). Wrappers with `SHOW_JWT` off: LOGIN USER spans full width, then SWITCH USER | LOGOUT USER.
 
 Language list, after Device Default, in this order: English (`en`), Arabic (`ar`), Azerbaijani (`az`), Bosnian (`bs`), Catalan (`ca`), Chinese (Simplified) (`zh-Hans`), Chinese (Traditional) (`zh-Hant`), Croatian (`hr`), Czech (`cs`), Danish (`da`), Dutch (`nl`), Estonian (`et`), Finnish (`fi`), French (`fr`), Georgian (`ka`), Bulgarian (`bg`), German (`de`), Greek (`el`), Hindi (`hi`), Hebrew (`he`), Hungarian (`hu`), Indonesian (`id`), Italian (`it`), Japanese (`ja`), Korean (`ko`), Latvian (`lv`), Lithuanian (`lt`), Malay (`ms`), Norwegian (`nb`), Persian (`fa`), Polish (`pl`), Portuguese (`pt`), Punjabi (`pa`), Romanian (`ro`), Russian (`ru`), Serbian (`sr`), Slovak (`sk`), Spanish (`es`), Swedish (`sv`), Thai (`th`), Turkish (`tr`), Ukrainian (`uk`), Vietnamese (`vi`).
 
@@ -752,9 +754,11 @@ See each SDK's `examples/build.md` for the platform-specific helper APIs, the ex
 | `ONESIGNAL_APP_ID`            | No                        | `1154c350-e715-4b71-a58b-1b84b6745baa`           | OneSignal App ID. Loaded at startup from `.env`, NOT from local preferences. Falls back to default when empty or missing. |
 | `ONESIGNAL_API_KEY`           | Live Activities only      | —                                                | REST API key. Required for Live Activity update/end. `hasApiKey()` returns true when set and not the placeholder; UPDATE / END buttons disable when false. |
 | `ONESIGNAL_ANDROID_CHANNEL_ID`| No (Send-Sound only)      | `b3b015d9-c050-4042-8548-dcc34aa44aa4`           | Notification channel for the WITH SOUND payload.                                                       |
+| `SHOW_JWT`                    | No (wrappers only)        | `false`                                          | Shows the JWT UI: the Login dialog's JWT field, Login With Profile, Update User JWT, and the JWT invalidated listener. Only `true` turns it on. Native Android and iOS ignore it. |
 
 - Provide `.env.example` with placeholder values and a comment noting the default app ID.
 - Add `.env` to `.gitignore`.
+- `SHOW_JWT` exists because the wrapper SDKs don't expose the JWT APIs yet (`login(externalId, jwt)`, `updateUserJwt`, the JWT invalidated listener, composite login). The flag only hides UI, so a wrapper leaves out any call its SDK doesn't have yet. The shared Appium suite doesn't use this UI, so it runs with the flag off.
 
 ### Identifiers
 
