@@ -912,6 +912,8 @@ from pathlib import Path
 path = Path(sys.argv[1])
 manifest = json.loads(path.read_text())
 manifest["dependencies"]["com.unity.modules.accessibility"] = "1.0.0"
+# Package Manager only downloads this for a Unity Hub session, which batch mode doesn't have.
+manifest["dependencies"].pop("com.unity.upm-publishing-tools", None)
 path.write_text(json.dumps(manifest, indent=2) + "\n")
 PY
   printf '%s\n' '-define:ONESIGNAL_E2E_ACCESSIBILITY' > "$csc"
