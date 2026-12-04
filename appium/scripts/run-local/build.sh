@@ -988,11 +988,14 @@ unity_hash_paths() {
 # still cascade-invalidate the cached build artifact.
 unity_sdk_paths() {
   local platform="$1"  # ios | android
-  echo "$UNITY_DIR/com.onesignal.unity.core"
+  # v6 renamed the packages from com.onesignal.unity.* to com.onesignal.unitysdk.*.
+  local prefix="$UNITY_DIR/com.onesignal.unity"
+  [[ -d "$UNITY_DIR/com.onesignal.unitysdk.core" ]] && prefix="$UNITY_DIR/com.onesignal.unitysdk"
+  echo "$prefix.core"
   if [[ "$platform" == "ios" ]]; then
-    echo "$UNITY_DIR/com.onesignal.unity.ios"
+    echo "$prefix.ios"
   else
-    echo "$UNITY_DIR/com.onesignal.unity.android"
+    echo "$prefix.android"
   fi
 }
 
