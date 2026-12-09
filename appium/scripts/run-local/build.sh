@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 
 # ── 1. Build app ─────────────────────────────────────────────────────────────
+# Match CI: E2E builds register a Firebase Installation ID unless --fid-off, and that needs
+# google-services.json.
+fid_enabled() {
+  local google_services="$1"
+  [[ "$FID_OFF" == true ]] && return 1
+  [[ -f "$google_services" ]] && return 0
+  warn "${google_services#"$DEMO_DIR"/} not found; building without Firebase Installation ID registration"
+  return 1
+}
+
 build_flutter_ios() {
   if [[ -n "${ONESIGNAL_APP_ID:-}" && -n "${ONESIGNAL_API_KEY:-}" ]]; then
     info "Writing .env for demo app..."
@@ -51,12 +61,9 @@ EOF
   info "Installing Flutter dependencies..."
   (cd "$FLUTTER_DIR" && flutter pub get)
 
-  # Match CI: E2E runs with Firebase Installation ID registration, which needs google-services.json.
   local -a build_args=("-PDEMO_BUNDLE_ID=$BUNDLE_ID")
-  if [[ -f "$DEMO_DIR/android/app/google-services.json" ]]; then
+  if fid_enabled "$DEMO_DIR/android/app/google-services.json"; then
     build_args+=("-PFIREBASE_INSTALLATION_ID_ENABLED=true")
-  else
-    warn "android/app/google-services.json not found; building without Firebase Installation ID registration"
   fi
 
   info "Building debug APK (this may take a few minutes)..."
@@ -130,8 +137,13 @@ build_rn_android() {
   write_rn_demo_env
   setup_rn_sdk
 
+  local -a gradle_args=("-PDEMO_BUNDLE_ID=$BUNDLE_ID")
+  if fid_enabled "$DEMO_DIR/android/app/google-services.json"; then
+    gradle_args+=("-PFIREBASE_INSTALLATION_ID_ENABLED=true")
+  fi
+
   info "Building release APK (self-contained, no Metro required)..."
-  (cd "$DEMO_DIR/android" && ./gradlew assembleRelease -PDEMO_BUNDLE_ID="$BUNDLE_ID")
+  (cd "$DEMO_DIR/android" && ./gradlew assembleRelease "${gradle_args[@]}")
 
   [[ -f "$APP_PATH" ]] || error ".apk not found after build at $APP_PATH"
   info "App built: $APP_PATH"
@@ -305,12 +317,9 @@ build_cordova_android() {
     echo "$sync_hash" > "$sync_stamp"
   fi
 
-  # Match CI: E2E runs with Firebase Installation ID registration, which needs google-services.json.
   local -a gradle_args=("-PDEMO_BUNDLE_ID=$BUNDLE_ID")
-  if [[ -f "$DEMO_DIR/android/app/google-services.json" ]]; then
+  if fid_enabled "$DEMO_DIR/android/app/google-services.json"; then
     gradle_args+=("-PFIREBASE_INSTALLATION_ID_ENABLED=true")
-  else
-    warn "android/app/google-services.json not found; building without Firebase Installation ID registration"
   fi
 
   info "Building debug APK (release has no signing config)..."
@@ -427,12 +436,9 @@ build_capacitor_android() {
     echo "$sync_hash" > "$sync_stamp"
   fi
 
-  # Match CI: E2E runs with Firebase Installation ID registration, which needs google-services.json.
   local -a gradle_args=("-PDEMO_BUNDLE_ID=$BUNDLE_ID")
-  if [[ -f "$DEMO_DIR/android/app/google-services.json" ]]; then
+  if fid_enabled "$DEMO_DIR/android/app/google-services.json"; then
     gradle_args+=("-PFIREBASE_INSTALLATION_ID_ENABLED=true")
-  else
-    warn "android/app/google-services.json not found; building without Firebase Installation ID registration"
   fi
 
   info "Building debug APK (release has no signing config)..."
@@ -599,13 +605,11 @@ build_expo_ios() {
 build_expo_android() {
   write_expo_demo_env
 
-  # Match CI: E2E runs with Firebase Installation ID registration, which needs google-services.json.
   # app.config.ts reads the flag during prebuild and the release JS bundle.
-  if [[ -f "$DEMO_DIR/google-services.json" ]]; then
+  if fid_enabled "$DEMO_DIR/google-services.json"; then
     export FIREBASE_INSTALLATION_ID_ENABLED=true
   else
     unset FIREBASE_INSTALLATION_ID_ENABLED
-    warn "google-services.json not found; building without Firebase Installation ID registration"
   fi
 
   prepare_expo_demo android
@@ -803,7 +807,12 @@ build_dotnet_android() {
   # Fold the RID into the stamp so flipping DOTNET_ANDROID_ABI/RID between
   # runs (or changing the default) busts the cache - the on-disk APK
   # would otherwise look up-to-date but contain the wrong native libs.
-  build_hash=$(printf '%s\n%s\n' "$demo_hash" "$DOTNET_ANDROID_RID" | shasum | awk '{print $1}')
+  # The demo hash covers google-services.json; the flag busts the cache on a --fid-off flip.
+  local -a build_args=("-p:DEMO_BUNDLE_ID=$BUNDLE_ID")
+  if fid_enabled "$DEMO_DIR/Platforms/Android/google-services.json"; then
+    build_args+=("-p:FIREBASE_INSTALLATION_ID_ENABLED=true")
+  fi
+  build_hash=$(printf '%s\n%s\n%s\n' "$demo_hash" "$DOTNET_ANDROID_RID" "${build_args[*]}" | shasum | awk '{print $1}')
 
   local stamp="$DEMO_DIR/bin/Debug/.dotnet-build-android.stamp"
   if dotnet_build_is_cached "$stamp" "$APP_PATH" "$build_hash"; then
@@ -831,14 +840,6 @@ build_dotnet_android() {
   #
   # RuntimeIdentifier: restrict to the host's native ABI (set above) so
   # _BuildApkEmbed only packs one Mono runtime instead of all four.
-  # Match CI: E2E runs with Firebase Installation ID registration, which needs google-services.json.
-  # The input hash covers the json, so adding or removing it busts the build cache.
-  local -a build_args=("-p:DEMO_BUNDLE_ID=$BUNDLE_ID")
-  if [[ -f "$DEMO_DIR/Platforms/Android/google-services.json" ]]; then
-    build_args+=("-p:FIREBASE_INSTALLATION_ID_ENABLED=true")
-  else
-    warn "Platforms/Android/google-services.json not found; building without Firebase Installation ID registration"
-  fi
 
   info "Building Debug APK (RID=${DOTNET_ANDROID_RID}, ABI=${DOTNET_ANDROID_ABI})..."
   (cd "$DEMO_DIR" && dotnet build demo.csproj \
@@ -917,7 +918,8 @@ manifest["dependencies"].pop("com.unity.upm-publishing-tools", None)
 path.write_text(json.dumps(manifest, indent=2) + "\n")
 PY
   printf '%s\n' '-define:ONESIGNAL_E2E_ACCESSIBILITY' > "$csc"
-  if [[ "$PLATFORM" == "android" && -f "$DEMO_DIR/google-services.json" ]]; then
+  # stdout is captured as the backup dir, so the warning goes to stderr.
+  if [[ "$PLATFORM" == "android" ]] && fid_enabled "$DEMO_DIR/google-services.json" >&2; then
     printf '%s\n' '-define:FIREBASE_INSTALLATION_ID_ENABLED' >> "$csc"
   fi
   printf '%s\n' "$backup_dir"
@@ -1020,7 +1022,8 @@ unity_demo_inputs_hash() {
   [[ -f "$DEMO_DIR/.env" ]] && env_hash=$(shasum < "$DEMO_DIR/.env" | awk '{print $1}')
   [[ -f "$DEMO_DIR/google-services.json" ]] &&
     google_services_hash=$(shasum < "$DEMO_DIR/google-services.json" | awk '{print $1}')
-  printf '%s\n%s\n%s\n%s\n%s\n' "$sdk_hash" "$demo_hash" "$env_hash" "$google_services_hash" "$BUNDLE_ID" |
+  # csc.rsp carries the FID define but isn't hashed, so the flag is folded in directly.
+  printf '%s\n%s\n%s\n%s\n%s\nfid-off=%s\n' "$sdk_hash" "$demo_hash" "$env_hash" "$google_services_hash" "$BUNDLE_ID" "$FID_OFF" |
     shasum | awk '{print $1}'
 }
 
@@ -1227,8 +1230,7 @@ build_android_native() {
   if [[ -n "${ANDROID_CHANNEL_ID:-}" ]]; then
     gradle_args+=("-PONESIGNAL_ANDROID_CHANNEL_ID=$ANDROID_CHANNEL_ID")
   fi
-  # Match CI: E2E runs with Firebase Installation ID registration, which needs google-services.json.
-  if [[ "$ANDROID_FLAVOR" == "gms" ]]; then
+  if [[ "$ANDROID_FLAVOR" == "gms" && "$FID_OFF" != true ]]; then
     local google_services="$ANDROID_DIR/examples/demo/app/google-services.json"
     if grep -q "\"package_name\": *\"$BUNDLE_ID\"" "$google_services" 2>/dev/null; then
       gradle_args+=("-PFIREBASE_INSTALLATION_ID_ENABLED=true")

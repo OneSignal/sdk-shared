@@ -18,6 +18,7 @@ configure_runner() {
   RELEASE=false
   MAIN=false
   WIPE_EMULATOR=false
+  FID_OFF=false
   ANDROID_CHANNEL_ID=7ec2ece9-c538-4656-9516-1316f48a005c
   IOS_REAL_DEVICE=false
   UDID="${UDID:-}"
@@ -40,6 +41,7 @@ configure_runner() {
       --skip-reset)     SKIP_RESET=true ;;
       --install-only)   INSTALL_ONLY=true ;;
       --wipe-emulator)  WIPE_EMULATOR=true ;;
+      --fid-off)        FID_OFF=true ;;
       --pods)           PODS_DEMO=true ;;
       --release)        RELEASE=true ;;
       --main)           MAIN=true ;;
@@ -77,6 +79,10 @@ Options:
                       then exit without starting Appium or running tests
   --wipe-emulator     Wipe the Android AVD before launch. Deletes all emulator
                       apps and data; incompatible with --skip-device.
+  --fid-off           Build without Firebase Installation ID registration and
+                      run as the fid-off variant (own test user), like CI's
+                      "e2e (FID off)" job. Runs only 02_push unless --spec is
+                      given. Android only.
   --pods              Use examples/demo-pods instead of examples/demo for
                       flutter, cordova, capacitor, and react-native SDKs
   --release           Check out the latest release point for the selected SDK
@@ -189,6 +195,10 @@ USAGE
   if [[ "$SDK_TYPE" == "ios" && "$PLATFORM" != "ios" ]]; then
     warn "--sdk=ios only runs on --platform=ios; skipping --platform=$PLATFORM"
     exit 0
+  fi
+
+  if [[ "$FID_OFF" == true && "$PLATFORM" != "android" ]]; then
+    error "--fid-off only supports --platform=android"
   fi
 
   if [[ "$RELEASE" == true && "$MAIN" == true ]]; then

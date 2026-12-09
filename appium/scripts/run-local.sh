@@ -54,6 +54,14 @@ run_tests() {
     info "Running tests (conf: $conf, spec: <conf default>)..."
   fi
 
+  # Match CI's FID-off job: its own test user, and only the push spec by default.
+  local e2e_variant="" specs=""
+  if [[ "$FID_OFF" == true ]]; then
+    e2e_variant="fid-off"
+    [[ -n "$SPEC" ]] || specs="02_push"
+    info "FID off: E2E_VARIANT=$e2e_variant${specs:+, SPECS=$specs}"
+  fi
+
   # Force local mode even if BROWSERSTACK_* is exported globally (e.g. in ~/.zshrc).
   # wdio.shared.conf.ts switches to the BrowserStack hub when BROWSERSTACK_USERNAME is set.
   env -u BROWSERSTACK_USERNAME -u BROWSERSTACK_ACCESS_KEY \
@@ -66,6 +74,8 @@ run_tests() {
     ONESIGNAL_APP_ID="${ONESIGNAL_APP_ID:-}" \
     ONESIGNAL_API_KEY="${ONESIGNAL_API_KEY:-}" \
     APPIUM_PORT="$APPIUM_PORT" \
+    E2E_VARIANT="$e2e_variant" \
+    SPECS="$specs" \
     WDA_LOCAL_PORT="${WDA_LOCAL_PORT:-}" \
     SYSTEM_PORT="${SYSTEM_PORT:-}" \
     UDID="${UDID:-}" \
