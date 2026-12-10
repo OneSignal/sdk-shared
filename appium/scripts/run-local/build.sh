@@ -92,7 +92,7 @@ build_rn_ios() {
   write_rn_demo_env
   setup_rn_sdk
 
-  # demo builds with Swift Package Manager; demo-pods (--pods) with CocoaPods.
+  # demo builds with Swift Package Manager; demo-pods (--demo=pods) with CocoaPods.
   local -a xcode_target_args=(-project demo.xcodeproj)
   local lock="$DEMO_DIR/ios/Podfile.lock"
   if [[ -f "$lock" ]]; then

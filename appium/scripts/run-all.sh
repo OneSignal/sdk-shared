@@ -28,7 +28,7 @@ EXTRA_ARGS=()
 PLATFORM_FILTER=""
 SDKS_FILTER=""
 BAIL=0
-PODS_REQUESTED=0
+DEMO_ARG=""
 RELEASE=0
 MAIN=0
 WIPE_EMULATOR=0
@@ -43,8 +43,8 @@ for arg in "$@"; do
       EXTRA_ARGS+=("$arg") ;;
     --wipe-emulator)
       WIPE_EMULATOR=1 ;;
-    --pods)
-      PODS_REQUESTED=1 ;;
+    --demo=*)
+      DEMO_ARG="$arg" ;;
     --release)
       RELEASE=1 ;;
     --main)
@@ -96,8 +96,7 @@ Options forwarded to run-local.sh:
   --install-only   Build and install without running tests. Allows one SDK
                    per platform, since every demo shares one bundle id.
   --wipe-emulator  Wipe the Android AVD before the first Android combo
-  --pods           Use examples/demo-pods for flutter, cordova, capacitor
-                   (ignored for other SDKs)
+  --demo=NAME      Use examples/demo-NAME; skips SDKs without that demo
   --spec=GLOB      Spec glob to run (default: full suite, grouped into one session)
   -q, --quiet      Show only test output; build/setup output goes to a
                    log file printed if setup fails
@@ -136,19 +135,6 @@ if [[ -n "$SDKS_FILTER" ]]; then
   done
 else
   SDKS=("${ALL_SDKS[@]}")
-fi
-
-if (( PODS_REQUESTED )); then
-  PODS_IGNORED=()
-  for sdk in "${SDKS[@]}"; do
-    case "$sdk" in
-      flutter|cordova|capacitor) ;;
-      *) PODS_IGNORED+=("$sdk") ;;
-    esac
-  done
-  if (( ${#PODS_IGNORED[@]} > 0 )); then
-    warn "--pods only applies to flutter, cordova, and capacitor; ignoring it for: ${PODS_IGNORED[*]}"
-  fi
 fi
 
 # Native SDKs only run on their own platform.
@@ -193,6 +179,23 @@ fi
 for sdk in ${RUN_SDKS[@]+"${RUN_SDKS[@]}"}; do
   resolve_sdk_dir "$sdk"
 done
+
+if [[ -n "$DEMO_ARG" ]]; then
+  demo_subdir="demo-${DEMO_ARG#--demo=}"
+  kept=() skipped=()
+  for sdk in ${RUN_SDKS[@]+"${RUN_SDKS[@]}"}; do
+    spec=$(sdk_dir_spec "$sdk")
+    var="${spec%% *}"
+    if [[ -d "${!var}/examples/$demo_subdir" ]]; then kept+=("$sdk"); else skipped+=("$sdk"); fi
+  done
+  (( ${#skipped[@]} == 0 )) || warn "No examples/$demo_subdir; skipping: ${skipped[*]}"
+  RUN_SDKS=(${kept[@]+"${kept[@]}"})
+  remaining=()
+  for sdk in "${SDKS[@]}"; do
+    [[ " ${skipped[*]-} " == *" $sdk "* ]] || remaining+=("$sdk")
+  done
+  SDKS=(${remaining[@]+"${remaining[@]}"})
+fi
 
 IOS_DEVICE_ARGS=()
 ANDROID_DEVICE_ARGS=()
@@ -262,10 +265,8 @@ for platform in "${PLATFORMS[@]}"; do
     if (( ${#EXTRA_ARGS[@]} > 0 )); then
       combo_args+=("${EXTRA_ARGS[@]}")
     fi
-    if (( PODS_REQUESTED )); then
-      case "$sdk" in
-        flutter|cordova|capacitor) combo_args+=(--pods) ;;
-      esac
+    if [[ -n "$DEMO_ARG" ]]; then
+      combo_args+=("$DEMO_ARG")
     fi
     if [[ "$platform" == "ios" ]]; then
       combo_args+=(${IOS_DEVICE_ARGS[@]+"${IOS_DEVICE_ARGS[@]}"})

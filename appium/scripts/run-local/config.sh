@@ -14,7 +14,7 @@ configure_runner() {
   UDID_FLAG=false
   SPEC=""
   QUIET=false
-  PODS_DEMO=false
+  DEMO_NAME=""
   RELEASE=false
   MAIN=false
   WIPE_EMULATOR=false
@@ -42,7 +42,7 @@ configure_runner() {
       --install-only)   INSTALL_ONLY=true ;;
       --wipe-emulator)  WIPE_EMULATOR=true ;;
       --fid-off)        FID_OFF=true ;;
-      --pods)           PODS_DEMO=true ;;
+      --demo=*)         DEMO_NAME="${arg#--demo=}" ;;
       --release)        RELEASE=true ;;
       --main)           MAIN=true ;;
       --spec=*)         SPEC="${arg#--spec=}" ;;
@@ -83,8 +83,9 @@ Options:
                       run as the fid-off variant (own test user), like CI's
                       "e2e (FID off)" job. Runs only 02_push unless --spec is
                       given. Android only.
-  --pods              Use examples/demo-pods instead of examples/demo for
-                      flutter, cordova, capacitor, and react-native SDKs
+  --demo=NAME         Use examples/demo-NAME instead of examples/demo (e.g.
+                      pods, cap9). Runs as variant NAME (own test user), like
+                      CI's variant input.
   --release           Check out the latest release point for the selected SDK
   --main              Check out main at the latest origin/main for the selected SDK
                       (stashes uncommitted changes, including untracked files)
@@ -222,13 +223,6 @@ USAGE
     "$SCRIPT_DIR/checkout-releases.sh" --main "$SDK_TYPE"
   fi
 
-  if [[ "$PODS_DEMO" == true ]]; then
-    case "$SDK_TYPE" in
-      flutter|cordova|capacitor|react-native) ;;
-      *) warn "--pods only affects flutter, cordova, capacitor, and react-native SDKs; using examples/demo for $SDK_TYPE" ;;
-    esac
-  fi
-
   # ── Preflight checks ──────────────────────────────────────────────────────────
   # Fail fast on missing local tooling with the exact remediation, instead of
   # surfacing as cryptic failures much later (e.g. a bare `appium: command not
@@ -337,13 +331,11 @@ USAGE
   # $BUNDLE_ID, which is registered to the enterprise team only.
   IOS_DEMO_ID_ARGS="DEMO_BUNDLE_ID=$BUNDLE_ID DEMO_TEAM_ID=DL8TF3X4K3"
 
+  DEMO_SUBDIR="demo${DEMO_NAME:+-$DEMO_NAME}"
+
   if [[ "$SDK_TYPE" == "flutter" ]]; then
     [[ -d "$FLUTTER_DIR" ]] || error "Flutter SDK not found at $FLUTTER_DIR — set FLUTTER_DIR in .env"
-    if [[ "$PODS_DEMO" == true ]]; then
-      DEMO_DIR="$FLUTTER_DIR/examples/demo-pods"
-    else
-      DEMO_DIR="$FLUTTER_DIR/examples/demo"
-    fi
+    DEMO_DIR="$FLUTTER_DIR/examples/$DEMO_SUBDIR"
     if [[ "$PLATFORM" == "ios" ]]; then
       APP_PATH="${APP_PATH:-$DEMO_DIR/build/ios/iphonesimulator/Runner.app}"
     else
@@ -351,11 +343,7 @@ USAGE
     fi
   elif [[ "$SDK_TYPE" == "react-native" ]]; then
     [[ -d "$RN_DIR" ]] || error "React Native SDK not found at $RN_DIR — set RN_DIR in .env"
-    if [[ "$PODS_DEMO" == true ]]; then
-      DEMO_DIR="$RN_DIR/examples/demo-pods"
-    else
-      DEMO_DIR="$RN_DIR/examples/demo"
-    fi
+    DEMO_DIR="$RN_DIR/examples/$DEMO_SUBDIR"
     if [[ "$PLATFORM" == "ios" ]]; then
       APP_PATH="${APP_PATH:-$DEMO_DIR/ios/build/Build/Products/${IOS_BUILD_DIR}/demo.app}"
     else
@@ -363,11 +351,7 @@ USAGE
     fi
   elif [[ "$SDK_TYPE" == "cordova" ]]; then
     [[ -d "$CORDOVA_DIR" ]] || error "Cordova SDK not found at $CORDOVA_DIR — set CORDOVA_DIR in .env"
-    if [[ "$PODS_DEMO" == true ]]; then
-      DEMO_DIR="$CORDOVA_DIR/examples/demo-pods"
-    else
-      DEMO_DIR="$CORDOVA_DIR/examples/demo"
-    fi
+    DEMO_DIR="$CORDOVA_DIR/examples/$DEMO_SUBDIR"
     if [[ "$PLATFORM" == "ios" ]]; then
       APP_PATH="${APP_PATH:-$DEMO_DIR/ios/App/build/Build/Products/${IOS_BUILD_DIR}/App.app}"
     else
@@ -375,11 +359,7 @@ USAGE
     fi
   elif [[ "$SDK_TYPE" == "capacitor" ]]; then
     [[ -d "$CAPACITOR_DIR" ]] || error "Capacitor SDK not found at $CAPACITOR_DIR — set CAPACITOR_DIR in .env"
-    if [[ "$PODS_DEMO" == true ]]; then
-      DEMO_DIR="$CAPACITOR_DIR/examples/demo-pods"
-    else
-      DEMO_DIR="$CAPACITOR_DIR/examples/demo"
-    fi
+    DEMO_DIR="$CAPACITOR_DIR/examples/$DEMO_SUBDIR"
     if [[ "$PLATFORM" == "ios" ]]; then
       APP_PATH="${APP_PATH:-$DEMO_DIR/ios/App/build/Build/Products/${IOS_BUILD_DIR}/App.app}"
     else
@@ -387,7 +367,7 @@ USAGE
     fi
   elif [[ "$SDK_TYPE" == "expo" ]]; then
     [[ -d "$EXPO_DIR" ]] || error "Expo plugin not found at $EXPO_DIR — set EXPO_DIR in .env"
-    DEMO_DIR="$EXPO_DIR/examples/demo"
+    DEMO_DIR="$EXPO_DIR/examples/$DEMO_SUBDIR"
     if [[ "$PLATFORM" == "ios" ]]; then
       APP_PATH="${APP_PATH:-$DEMO_DIR/ios/build/Build/Products/${IOS_BUILD_DIR}/OneSignalDemo.app}"
     else
@@ -395,7 +375,7 @@ USAGE
     fi
   elif [[ "$SDK_TYPE" == "dotnet" ]]; then
     [[ -d "$DOTNET_DIR" ]] || error ".NET MAUI SDK not found at $DOTNET_DIR — set DOTNET_DIR in .env"
-    DEMO_DIR="$DOTNET_DIR/examples/demo"
+    DEMO_DIR="$DOTNET_DIR/examples/$DEMO_SUBDIR"
     DOTNET_TFM="${DOTNET_TFM:-net10.0}"
     if [[ "$PLATFORM" == "ios" ]]; then
       # iOS simulator RID is arch-specific; auto-detect host arch (Apple Silicon vs Intel).
@@ -430,7 +410,7 @@ USAGE
     fi
   elif [[ "$SDK_TYPE" == "unity" ]]; then
     [[ -d "$UNITY_DIR" ]] || error "Unity SDK not found at $UNITY_DIR — set UNITY_DIR in .env"
-    DEMO_DIR="$UNITY_DIR/examples/demo"
+    DEMO_DIR="$UNITY_DIR/examples/$DEMO_SUBDIR"
     UNITY_PATH="${UNITY_PATH:-/Applications/Unity/Hub/Editor/6000.4.11f1/Unity.app/Contents/MacOS/Unity}"
     if [[ "$PLATFORM" == "ios" ]]; then
       # Match the host arch so Apple Silicon hosts run the sim natively instead
@@ -451,7 +431,7 @@ USAGE
     fi
   elif [[ "$SDK_TYPE" == "android" ]]; then
     [[ -d "$ANDROID_DIR" ]] || error "Native Android SDK not found at $ANDROID_DIR — set ANDROID_DIR in .env"
-    DEMO_DIR="$ANDROID_DIR/examples/demo"
+    DEMO_DIR="$ANDROID_DIR/examples/$DEMO_SUBDIR"
     ANDROID_FLAVOR="${ANDROID_FLAVOR:-gms}"
     ANDROID_BUILD_TYPE="${ANDROID_BUILD_TYPE:-debug}"
     case "$ANDROID_FLAVOR" in
@@ -466,12 +446,13 @@ USAGE
     APP_PATH="${APP_PATH:-$DEMO_DIR/app/build/outputs/apk/${ANDROID_FLAVOR}/${ANDROID_BUILD_TYPE}/app-${ANDROID_FLAVOR}-${ANDROID_BUILD_TYPE}.apk}"
   elif [[ "$SDK_TYPE" == "ios" ]]; then
     [[ -d "$IOS_DIR" ]] || error "Native iOS SDK not found at $IOS_DIR — set IOS_DIR in .env"
-    DEMO_DIR="$IOS_DIR/examples/demo"
+    DEMO_DIR="$IOS_DIR/examples/$DEMO_SUBDIR"
     # XcodeGen names the scheme after the project, so we derive both the scheme
     # and the .app artifact name from IOS_NATIVE_PROJECT's basename.
     IOS_NATIVE_PROJECT="${IOS_NATIVE_PROJECT:-App.xcodeproj}"
     APP_PATH="${APP_PATH:-$DEMO_DIR/build/Build/Products/${IOS_BUILD_DIR}/${IOS_NATIVE_PROJECT%.xcodeproj}.app}"
   fi
+  [[ -d "$DEMO_DIR" ]] || error "Demo not found at $DEMO_DIR"
   info "Demo: $DEMO_DIR"
 
   # ── Platform defaults ────────────────────────────────────────────────────────
