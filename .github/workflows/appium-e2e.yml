@@ -39,10 +39,18 @@ on:
         description: 'Optional artifact with an Android build that has Firebase Installation IDs off and no google-services.json. Runs 02_push against it in a separate session.'
         required: false
         type: string
+      variant:
+        description: 'Optional variant label, e.g. cap9. Gives the run its own test user and suffixes the build and results names, so it can run alongside the default run.'
+        required: false
+        type: string
+      specs:
+        description: 'Optional comma-separated spec names (e.g. 02_push) to run instead of the full suite.'
+        required: false
+        type: string
 
 jobs:
   e2e:
-    name: ${{ matrix.variant == 'fid-off' && 'e2e (FID off)' || inputs.fid-off-app-artifact != '' && 'e2e (FID on)' || 'e2e' }}
+    name: ${{ matrix.variant == 'fid-off' && 'e2e (FID off)' || inputs.fid-off-app-artifact != '' && 'e2e (FID on)' || inputs.variant != '' && format('e2e ({0})', inputs.variant) || 'e2e' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -95,10 +103,10 @@ jobs:
           PLATFORM: ${{ inputs.platform }}
           DEVICE: ${{ inputs.device }}
           OS_VERSION: ${{ inputs.os-version }}
-          BUILD_NAME: ${{ inputs.build-name }}${{ matrix.variant == 'fid-off' && '-fid-off' || '' }}
+          BUILD_NAME: ${{ inputs.build-name }}${{ matrix.variant == 'fid-off' && '-fid-off' || inputs.variant != '' && format('-{0}', inputs.variant) || '' }}
           BUNDLE_ID: ${{ inputs.bundle-id }}
-          E2E_VARIANT: ${{ matrix.variant == 'fid-off' && 'fid-off' || '' }}
-          SPECS: ${{ matrix.variant == 'fid-off' && '02_push' || '' }}
+          E2E_VARIANT: ${{ matrix.variant == 'fid-off' && 'fid-off' || inputs.variant }}
+          SPECS: ${{ matrix.variant == 'fid-off' && '02_push' || inputs.specs }}
           ONESIGNAL_APP_ID: ${{ vars.APPIUM_ONESIGNAL_APP_ID }}
           ONESIGNAL_API_KEY: ${{ secrets.APPIUM_ONESIGNAL_API_KEY }}
         # Retry only on BrowserStack session-creation failures (queue
@@ -143,6 +151,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: appium-results-${{ inputs.platform }}-${{ inputs.sdk-type }}${{ matrix.variant == 'fid-off' && '-fid-off' || '' }}
+          name: appium-results-${{ inputs.platform }}-${{ inputs.sdk-type }}${{ matrix.variant == 'fid-off' && '-fid-off' || inputs.variant != '' && format('-{0}', inputs.variant) || '' }}
           path: _sdk-shared/appium/results/
           if-no-files-found: ignore
