@@ -55,11 +55,13 @@ run_tests() {
   fi
 
   # Match CI's FID-off job: its own test user, and only the push spec by default.
-  local e2e_variant="" specs=""
+  local e2e_variant="$DEMO_NAME" specs=""
   if [[ "$FID_OFF" == true ]]; then
     e2e_variant="fid-off"
     [[ -n "$SPEC" ]] || specs="02_push"
     info "FID off: E2E_VARIANT=$e2e_variant${specs:+, SPECS=$specs}"
+  elif [[ -n "$e2e_variant" ]]; then
+    info "E2E_VARIANT=$e2e_variant"
   fi
 
   # Force local mode even if BROWSERSTACK_* is exported globally (e.g. in ~/.zshrc).

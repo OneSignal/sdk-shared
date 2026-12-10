@@ -87,7 +87,7 @@ If `--platform` or `--sdk` are not provided, the script prompts interactively.
 | `--install-only` | Build, launch the device, reset, and install the app; skip Appium and tests                                   |
 | `--fid-off`      | Android only: build without Firebase Installation ID and run CI's FID-off variant (`02_push` unless `--spec`) |
 | `--pick-device`  | Prompt for which iOS simulator or Android emulator to use                                                     |
-| `--pods`         | Use `examples/demo-pods` for Flutter, Cordova, Capacitor, and React Native                                    |
+| `--demo=NAME`    | Use `examples/demo-NAME` (e.g. `pods`, `cap9`) and run as that variant with its own test user                 |
 | `--release`      | Check out the latest release point in each SDK repo first                                                     |
 | `--main`         | Check out the latest `main` in each SDK repo first                                                            |
 | `-h, --help`     | Show help                                                                                                     |
