@@ -495,10 +495,7 @@ export async function tapNotification(title: string, timeoutMs = 30_000) {
   }
 }
 
-/**
- * Text of the demo's log entries, oldest first. Native Android only sees
- * entries on screen, so counts can miss older matches that scrolled away.
- */
+/** Text of the demo's log entries, oldest first. */
 export async function getLogMessages(): Promise<string[]> {
   if (isWebViewSDK) {
     return driver.execute(() =>
@@ -512,25 +509,18 @@ export async function getLogMessages(): Promise<string[]> {
     return $$('-ios predicate string:name BEGINSWITH "log_entry_"').map((el) => el.getText());
   }
 
-  // The demo's auto-scroll can run before a new entry is laid out, hiding it from UiAutomator.
-  const logScroll = $(
-    'android=new UiSelector().resourceIdMatches(".*log_view").childSelector(new UiSelector().scrollable(true))',
-  );
-  if (await logScroll.isExisting()) {
-    const elementId = await logScroll.elementId;
-    // One fling can fall short when the list has jumped back to the top.
-    for (let i = 0; i < 5; i++) {
-      const canScrollMore = await driver
-        .execute('mobile: scrollGesture', { elementId, direction: 'down', percent: 1 })
-        .catch(() => false);
-      if (!canScrollMore) break;
-    }
-  }
   // One page-source read; per-element getText goes stale when a log arrives mid-read.
   // Flutter Android exposes text labels as content-desc, not text.
   const attr = sdkType === 'flutter' ? 'content-desc' : 'text';
   const entry = new RegExp(`<(?=[^>]*resource-id="[^"]*log_entry_)[^>]* ${attr}="([^"]*)"`, 'g');
-  const source = await driver.getPageSource();
+  // Include entries scrolled out of the log view; UiAutomator drops off-screen nodes by default.
+  await driver.updateSettings({ allowInvisibleElements: true });
+  let source: string;
+  try {
+    source = await driver.getPageSource();
+  } finally {
+    await driver.updateSettings({ allowInvisibleElements: false });
+  }
   return Array.from(source.matchAll(entry), ([, text]) =>
     text.replace(/&(quot|amp|lt|gt|apos);/g, (_, e: string) => XML_ENTITIES[e]),
   );
