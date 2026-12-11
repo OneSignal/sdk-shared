@@ -533,20 +533,33 @@ prepare_expo_demo() {
   setup_expo_plugin
   expo_demo_deps_hash > "$deps_stamp"
 
+  # Expo's Swift Package Manager setup runs inside prebuild's install step.
+  local -a install_args=(--no-install)
+  [[ "$platform" == ios ]] && expo_demo_uses_spm && install_args=()
+
   local prebuild_stamp="$DEMO_DIR/$platform/.appium-prebuild.stamp"
   local prebuild_hash
   prebuild_hash="$(hash_files "$DEMO_DIR/package.json" "$DEMO_DIR/bun.lock" \
                               "$DEMO_DIR/app.config.ts" "$DEMO_DIR/assets" \
                               "$DEMO_DIR/customNSE" "$DEMO_DIR/customWidget" \
-                              "$DEMO_DIR/google-services.json")-${EXPO_PLUGIN_SRC_HASH:-none}-fid=${FIREBASE_INSTALLATION_ID_ENABLED:-}-id=$BUNDLE_ID"
+                              "$DEMO_DIR/google-services.json" "$DEMO_DIR/patches")-${EXPO_PLUGIN_SRC_HASH:-none}-fid=${FIREBASE_INSTALLATION_ID_ENABLED:-}-id=$BUNDLE_ID"
   if [[ -f "$prebuild_stamp" ]] && [[ "$(cat "$prebuild_stamp")" == "$prebuild_hash" ]]; then
     info "Expo $platform native project up to date, skipping prebuild"
     return
   fi
 
   info "Expo demo config or plugin changed, running expo prebuild --clean --platform $platform..."
-  (cd "$DEMO_DIR" && CI=1 vp exec expo prebuild --clean --platform "$platform" --no-install)
+  (cd "$DEMO_DIR" && CI=1 vp exec expo prebuild --clean --platform "$platform" ${install_args[@]+"${install_args[@]}"})
   echo "$prebuild_hash" > "$prebuild_stamp"
+}
+
+expo_demo_uses_spm() {
+  if [[ -z "${EXPO_DEMO_USES_SPM:-}" ]]; then
+    EXPO_DEMO_USES_SPM=$(cd "$DEMO_DIR" && vp exec expo config --json --type public 2>/dev/null \
+      | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).experiments?.swiftPackageManager===true))' \
+      || echo false)
+  fi
+  [[ "$EXPO_DEMO_USES_SPM" == true ]]
 }
 
 build_expo_ios() {
@@ -566,15 +579,23 @@ build_expo_ios() {
     return
   fi
 
-  local lock="$DEMO_DIR/ios/Podfile.lock"
-  local stamp="$DEMO_DIR/ios/build/.podfile.lock.stamp"
-  if [[ ! -f "$lock" ]] || [[ ! -f "$stamp" ]] || ! cmp -s "$lock" "$stamp"; then
-    info "Installing CocoaPods..."
-    (cd "$DEMO_DIR/ios" && pod install)
-    mkdir -p "$(dirname "$stamp")"
-    cp "$lock" "$stamp" 2>/dev/null || true
+  local -a xcode_target_args=(-workspace OneSignalDemo.xcworkspace -sdk "$IOS_SDK")
+  local destination="$IOS_DESTINATION"
+  if expo_demo_uses_spm; then
+    # -sdk would also build Expo's Swift macro host tools for iOS.
+    xcode_target_args=(-project OneSignalDemo.xcodeproj)
+    destination="${destination:-generic/platform=iOS Simulator}"
   else
-    info "Pods up to date, skipping pod install"
+    local lock="$DEMO_DIR/ios/Podfile.lock"
+    local stamp="$DEMO_DIR/ios/build/.podfile.lock.stamp"
+    if [[ ! -f "$lock" ]] || [[ ! -f "$stamp" ]] || ! cmp -s "$lock" "$stamp"; then
+      info "Installing CocoaPods..."
+      (cd "$DEMO_DIR/ios" && pod install)
+      mkdir -p "$(dirname "$stamp")"
+      cp "$lock" "$stamp" 2>/dev/null || true
+    else
+      info "Pods up to date, skipping pod install"
+    fi
   fi
 
   # DEBUG_INFORMATION_FORMAT=dwarf: skips dSYM bundle generation (~5-15s on
@@ -582,11 +603,10 @@ build_expo_ios() {
   # reports, so we save the I/O. Default for Release would be `dwarf-with-dsym`.
   info "Building release .app for ${IOS_SDK} (self-contained, no Metro required)..."
   (cd "$DEMO_DIR/ios" && xcodebuild \
-    -workspace OneSignalDemo.xcworkspace \
+    "${xcode_target_args[@]}" \
     -scheme OneSignalDemo \
     -configuration Release \
-    -sdk "$IOS_SDK" \
-    ${IOS_DESTINATION:+-destination} ${IOS_DESTINATION:+"$IOS_DESTINATION"} $IOS_XCODE_EXTRA_ARGS \
+    ${destination:+-destination} ${destination:+"$destination"} $IOS_XCODE_EXTRA_ARGS \
     -derivedDataPath build \
     -quiet \
     ONLY_ACTIVE_ARCH=YES \
