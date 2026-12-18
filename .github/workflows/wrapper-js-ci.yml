@@ -25,7 +25,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Clang
-        uses: OneSignal/actions/.github/actions/setup-clang@main
+        uses: OneSignal/sdk-shared/.github/actions/setup-clang@main
 
       - name: Set up Vite+
         uses: voidzero-dev/setup-vp@v1
