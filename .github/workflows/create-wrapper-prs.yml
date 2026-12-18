@@ -213,8 +213,12 @@ jobs:
           for SDK in "${!SDK_REPOS[@]}"; do
             REPO="${SDK_REPOS[$SDK]}"
 
-            # Get latest stable version (exclude pre-releases)
-            LATEST_VERSION=$(gh release list --repo "$REPO" --limit 20 --json tagName,isPrerelease | jq -r '.[] | select(.isPrerelease == false) | .tagName' | head -1 || echo "")
+            # Highest stable version, not newest: a hotfix on an older line can be published last.
+            LATEST_VERSION=$(gh release list --repo "$REPO" --limit 50 --exclude-pre-releases --json tagName --jq '.[].tagName' | xargs -r semver -r '*' | tail -1)
+            if [[ -z "$LATEST_VERSION" ]]; then
+              echo "::error::No stable release found for $REPO"
+              exit 1
+            fi
             NEW_VERSION=$(semver "$LATEST_VERSION" -i "${{ inputs.version_bump || 'patch' }}")
             echo "$SDK=$NEW_VERSION" >> $GITHUB_OUTPUT
           done
