@@ -18,6 +18,7 @@ runs:
         URL="https://repo1.maven.org/maven2/com/onesignal/OneSignal/${VERSION}/OneSignal-${VERSION}.pom"
         echo "Waiting for com.onesignal:OneSignal:${VERSION}"
         echo "URL: ${URL}"
+        # Central sync has taken ~2h; give up after ~3h.
         curl "${URL}" \
              --output /dev/null --silent \
-             --fail --retry 50 --retry-delay 60 --retry-all-errors
+             --fail --retry 180 --retry-delay 60 --retry-all-errors
