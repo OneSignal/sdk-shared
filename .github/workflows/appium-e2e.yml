@@ -109,18 +109,51 @@ jobs:
           SPECS: ${{ matrix.variant == 'fid-off' && '02_push' || inputs.specs }}
           ONESIGNAL_APP_ID: ${{ vars.APPIUM_ONESIGNAL_APP_ID }}
           ONESIGNAL_API_KEY: ${{ secrets.APPIUM_ONESIGNAL_API_KEY }}
-        # Retry only on BrowserStack session-creation failures (queue
-        # timeouts, parallel-limit hits, transient hub errors). Real test
-        # failures still fail the job on the first attempt.
+        # Release fan-out starts E2E in every wrapper at once, which exceeds the
+        # BrowserStack parallel limit. Wait for a free slot before each attempt,
+        # and retry only on session-creation failures (two jobs can still race
+        # for the same slot). Real test failures fail on the first attempt.
         run: |
           set +e
-          MAX_ATTEMPTS=10
+          BUDGET_MINUTES=120
           WDIO_TIMEOUT="25m"
           if [ "$PLATFORM" = "ios" ]; then
             WDIO_TIMEOUT="60m"
           fi
-          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
-            echo "::group::Appium attempt $attempt of $MAX_ATTEMPTS"
+          DEADLINE=$(( $(date +%s) + BUDGET_MINUTES * 60 ))
+
+          wait_for_slot() {
+            while :; do
+              PLAN=$(curl -sf -u "$BROWSERSTACK_USERNAME:$BROWSERSTACK_ACCESS_KEY" \
+                "https://api-cloud.browserstack.com/app-automate/plan.json")
+              RUNNING=$(jq -r '.parallel_sessions_running // empty' <<<"$PLAN" 2>/dev/null)
+              MAX=$(jq -r '.parallel_sessions_max_allowed // empty' <<<"$PLAN" 2>/dev/null)
+              if [ -z "$RUNNING" ] || [ -z "$MAX" ]; then
+                echo "::warning::Could not read BrowserStack plan usage; starting without a capacity check."
+                return 0
+              fi
+              if [ "$RUNNING" -lt "$MAX" ]; then
+                echo "BrowserStack capacity: $RUNNING/$MAX sessions running."
+                return 0
+              fi
+              if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+                return 1
+              fi
+              echo "BrowserStack busy: $RUNNING/$MAX sessions running; checking again in ~30s..."
+              sleep $(( 30 + RANDOM % 30 ))
+            done
+          }
+
+          # Spread out jobs that start together so they don't all grab the same slot.
+          sleep $(( RANDOM % 60 ))
+
+          attempt=0
+          while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+            attempt=$((attempt + 1))
+            if ! wait_for_slot; then
+              break
+            fi
+            echo "::group::Appium attempt $attempt"
             LOG_FILE="$RUNNER_TEMP/wdio-attempt-$attempt.log"
             timeout --signal=TERM --kill-after=30s "$WDIO_TIMEOUT" \
               vpx wdio run "wdio.${PLATFORM}.conf.ts" 2>&1 | tee "$LOG_FILE"
@@ -130,21 +163,16 @@ jobs:
               exit 0
             fi
             if [ "$STATUS" -eq 124 ]; then
-              SLEEP=$((30 * attempt))
-              echo "WDIO did not complete within ${WDIO_TIMEOUT}; retrying in ${SLEEP}s..."
-              sleep "$SLEEP"
-              continue
+              echo "WDIO did not complete within ${WDIO_TIMEOUT}; retrying..."
+            elif grep -qE 'Failed to create a session|aborted due to timeout when running .*\/session|PARALLEL_TEST_LIMIT_REACHED|All parallel tests are currently in use' "$LOG_FILE"; then
+              echo "Session-creation failure detected; retrying..."
+            else
+              echo "Test failure (not a session-creation error); not retrying."
+              exit "$STATUS"
             fi
-            if grep -qE 'Failed to create a session|aborted due to timeout when running .*\/session|PARALLEL_TEST_LIMIT_REACHED|All parallel tests are currently in use' "$LOG_FILE"; then
-              SLEEP=$((30 * attempt))
-              echo "Session-creation failure detected; retrying in ${SLEEP}s..."
-              sleep "$SLEEP"
-              continue
-            fi
-            echo "Test failure (not a session-creation error); not retrying."
-            exit "$STATUS"
+            sleep $(( 15 + RANDOM % 45 ))
           done
-          echo "::error::Exhausted $MAX_ATTEMPTS attempts due to session-creation failures."
+          echo "::error::No passing run within ${BUDGET_MINUTES}m after $attempt attempts (BrowserStack busy or session creation kept failing)."
           exit 1
 
       - name: Upload test results
