@@ -115,7 +115,7 @@ jobs:
         # for the same slot). Real test failures fail on the first attempt.
         run: |
           set +e
-          BUDGET_MINUTES=120
+          BUDGET_MINUTES=180
           WDIO_TIMEOUT="25m"
           if [ "$PLATFORM" = "ios" ]; then
             WDIO_TIMEOUT="60m"
@@ -128,18 +128,20 @@ jobs:
                 "https://api-cloud.browserstack.com/app-automate/plan.json")
               RUNNING=$(jq -r '.parallel_sessions_running // empty' <<<"$PLAN" 2>/dev/null)
               MAX=$(jq -r '.parallel_sessions_max_allowed // empty' <<<"$PLAN" 2>/dev/null)
+              QUEUED=$(jq -r '.queued_sessions // 0' <<<"$PLAN" 2>/dev/null)
               if [ -z "$RUNNING" ] || [ -z "$MAX" ]; then
                 echo "::warning::Could not read BrowserStack plan usage; starting without a capacity check."
                 return 0
               fi
-              if [ "$RUNNING" -lt "$MAX" ]; then
-                echo "BrowserStack capacity: $RUNNING/$MAX sessions running."
+              # Queued sessions are already waiting for the next free slot.
+              if [ $(( RUNNING + QUEUED )) -lt "$MAX" ]; then
+                echo "BrowserStack capacity: $RUNNING/$MAX sessions running, $QUEUED queued."
                 return 0
               fi
               if [ "$(date +%s)" -ge "$DEADLINE" ]; then
                 return 1
               fi
-              echo "BrowserStack busy: $RUNNING/$MAX sessions running; checking again in ~30s..."
+              echo "BrowserStack busy: $RUNNING/$MAX sessions running, $QUEUED queued; checking again in ~30s..."
               sleep $(( 30 + RANDOM % 30 ))
             done
           }
