@@ -38,6 +38,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          filter: blob:none
           ref:
             ${{ inputs.target_branch }}
             # To be set by callee since we have nested reusable workflows call which gets to set to the caller repo by default
