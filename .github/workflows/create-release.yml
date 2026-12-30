@@ -63,6 +63,7 @@ jobs:
         with:
           ref: ${{ inputs.target_branch }}
           fetch-depth: 0
+          filter: blob:none
           repository: ${{ env.TARGET_REPO }}
           token: ${{ env.GH_TOKEN }}
 
